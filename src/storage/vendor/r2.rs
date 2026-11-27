@@ -8,6 +8,7 @@ use tokio::{
 
 use crate::{
     config::credentials::{AllowedCredentials, get_credentials},
+    errors::storage::StorageError,
     storage::backend::StorageBackend,
 };
 
@@ -22,10 +23,10 @@ const PART_SIZE: usize = 6 * 1024 * 1024; // 6 MiB
 impl StorageBackend for R2Controller {
     // TODO: pipe in encryption logic when Cipher is complete
     // upload will upload a file thats >6mib
-    async fn upload(&self, file_path: &Path) -> Option<[u8; 32]> {
-        let file_metadata = fs::metadata(file_path).await.unwrap();
+    async fn upload(&self, file_path: &Path) -> Result<Option<[u8; 32]>, StorageError> {
+        let file_metadata = fs::metadata(file_path).await?;
         if file_metadata.len() < PART_SIZE as u64 {
-            return None;
+            return Ok(None);
         }
 
         let bucket_name = self.bucket_name;
@@ -63,13 +64,7 @@ impl StorageBackend for R2Controller {
         loop {
             let mut buf = vec![0u8; PART_SIZE];
             while running_total < PART_SIZE {
-                let n = match file.read(&mut buf[running_total..]).await {
-                    Ok(n) => n,
-                    Err(e) => {
-                        bucket.abort_upload(file_name, &upload.upload_id).await.ok();
-                        panic!("failed to read from file: {e:?}");
-                    }
-                };
+                let n = file.read(&mut buf[running_total..]).await?;
 
                 if n == 0 {
                     break; // EOF
@@ -86,16 +81,10 @@ impl StorageBackend for R2Controller {
             // update hash with buffer content
             blake3.update(&buf);
 
-            match bucket
+            let part = bucket
                 .put_multipart_chunk(buf, file_name, part_number, &upload.upload_id, &file_type)
-                .await
-            {
-                Ok(part) => parts.push(part),
-                Err(e) => {
-                    bucket.abort_upload(file_name, &upload.upload_id).await.ok();
-                    panic!("multipart upload failed: {e}");
-                }
-            }
+                .await?;
+            parts.push(part);
 
             part_number += 1;
             running_total = 0;
@@ -106,7 +95,7 @@ impl StorageBackend for R2Controller {
             .await
             .expect("failed to complete multipart upload");
 
-        Some(blake3.finalize().as_bytes().clone())
+        Ok(Some(blake3.finalize().as_bytes().clone()))
     }
 
     // Small file uploads <5mib

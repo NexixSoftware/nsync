@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 mod config;
 mod storage;
+mod errors;
 
 use clap::{Arg, ArgAction, Command};
 

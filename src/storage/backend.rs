@@ -1,7 +1,9 @@
 use std::path::Path;
 
+use crate::errors::storage::StorageError;
+
 pub trait StorageBackend {
-    async fn upload(&self, file_path: &Path) -> Option<[u8; 32]>; // multipart
+    async fn upload(&self, file_path: &Path) -> Result<Option<[u8; 32]>, StorageError>; // multipart
 
     async fn put(&self, file_path: &Path); // small files
 

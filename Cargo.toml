@@ -11,4 +11,5 @@ dotenvy = "0.15.7"
 rust-s3 = "0.38.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["std"] }
+thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
