@@ -1,15 +1,15 @@
 // src/storage/vendor/r2.rs
 use s3::{self, Bucket, Region};
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 use tokio::{
     fs::{self, File},
     io::{AsyncReadExt, BufReader},
 };
 
 use crate::{
-    config::credentials::{AllowedCredentials, get_credentials},
+    config::credentials::{AllowedCredentials, load_credentials},
     errors::storage::StorageError,
-    storage::backend::StorageBackend,
+    storage::{backend::StorageBackend, guard},
 };
 
 pub struct R2Controller {
@@ -34,26 +34,27 @@ impl StorageBackend for R2Controller {
             account_id: self.account_id.clone(),
         };
 
-        let credentials = get_credentials(&self.credentials);
+        let credentials = load_credentials(&self.credentials)?;
 
-        let bucket = Bucket::new(bucket_name, region, credentials)
-            .unwrap()
-            .with_path_style();
+        let bucket = Arc::new(Bucket::new(bucket_name, region, credentials)?.with_path_style());
 
         let file_type = file_metadata.file_type();
         let file_type = format!("{:?}", file_type);
         let file_name = file_path
             .file_name()
-            .expect("failed to get file_name")
+            .ok_or(StorageError::InvalidPath(format!("{:?}", file_path)))?
             .to_str()
-            .expect("failed to transpose to str");
+            .ok_or(StorageError::InvalidPath(
+                "failed to decode path as utf8".to_string(),
+            ))?; // TODO: replace with utf8 error
 
-        let mut file = BufReader::new(File::open(file_path).await.expect("failed to open file"));
+        let mut file = BufReader::new(File::open(file_path).await?);
 
         let upload = bucket
             .initiate_multipart_upload(file_name, &file_type)
-            .await
-            .expect("failed to initiate multipart upload");
+            .await?;
+
+        let r2_guard = guard::MultipartGuard::arm(bucket.clone(), file_name, &upload.upload_id);
 
         let mut blake3 = blake3::Hasher::new();
 
@@ -81,10 +82,16 @@ impl StorageBackend for R2Controller {
             // update hash with buffer content
             blake3.update(&buf);
 
-            let part = bucket
+            match bucket
                 .put_multipart_chunk(buf, file_name, part_number, &upload.upload_id, &file_type)
-                .await?;
-            parts.push(part);
+                .await
+            {
+                Ok(part) => parts.push(part),
+                Err(e) => {
+                    bucket.abort_upload(file_name, &upload.upload_id).await?;
+                    return Err(StorageError::S3(e));
+                }
+            };
 
             part_number += 1;
             running_total = 0;
@@ -92,8 +99,9 @@ impl StorageBackend for R2Controller {
 
         bucket
             .complete_multipart_upload(file_name, &upload.upload_id, parts)
-            .await
-            .expect("failed to complete multipart upload");
+            .await?;
+
+        r2_guard.disarm();
 
         Ok(Some(blake3.finalize().as_bytes().clone()))
     }

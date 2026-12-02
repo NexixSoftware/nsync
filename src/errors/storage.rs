@@ -10,4 +10,8 @@ pub enum StorageError {
     PreconditionFailed, // semantic, raised by you
     #[error("part too small ({0} bytes)")]
     PartTooSmall(usize),
+    #[error("credentials: {0}")]
+    Credentials(#[from] s3::creds::error::CredentialsError),
+    #[error("invalid path: {0}")]
+    InvalidPath(String),
 }

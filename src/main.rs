@@ -17,66 +17,31 @@
 // src/main.rs
 
 #![forbid(unsafe_code)]
+mod cli;
 mod config;
-mod storage;
 mod errors;
+mod storage;
 
-use clap::{Arg, ArgAction, Command};
+use std::path::Path;
+
+use crate::{
+    cli::lib,
+    config::config as cfg,
+    storage::{backend::StorageBackend, vendor::r2},
+};
 
 // TODO: change this to be compile-time injected
 pub const SEM_VER: &str = "0.0.1-prealpha";
-
-// TODO: create watch command
-fn cli() -> Command {
-    Command::new("nsync")
-        .about("encrypted file sync to infrastructure you own")
-        .version(SEM_VER)
-        .subcommand_required(true)
-        .arg_required_else_help(true)
-        .subcommand(
-            Command::new("sync")
-                .short_flag('S')
-                .long_flag("sync")
-                .about("Sync to your chosen provider")
-                .arg_required_else_help(true)
-                .arg(
-                    Arg::new("file")
-                        .short('f')
-                        .long("file")
-                        .conflicts_with("directory")
-                        .help("sync a file ")
-                        .action(ArgAction::Set)
-                        .num_args(1..),
-                )
-                .arg(
-                    Arg::new("directory")
-                        .short('d')
-                        .long("directory")
-                        .conflicts_with("file")
-                        .help("sync a directory")
-                        .action(ArgAction::Set)
-                        .num_args(1..),
-                )
-                .arg(
-                    Arg::new("recursive")
-                        .short('r')
-                        .long("recursive")
-                        .conflicts_with("file")
-                        .help("sync a directory recursively")
-                        .action(ArgAction::SetTrue)
-                        .num_args(0)
-                        .default_missing_value("true")
-                        .requires("directory"),
-                ),
-        )
-}
 
 // TODO: create watch implementation
 // TODO: begin StorageBackend implementation for R2/S3
 // TODO: pipe in StorageBackend implementation
 #[tokio::main]
 async fn main() {
-    let matches = cli().get_matches();
+    let cfg_path = cfg::create_config_path().expect("failed to find config path");
+    let config = cfg::parse_config(cfg_path).expect("failed to parse config");
+
+    let matches = lib::cli().get_matches();
 
     match matches.subcommand() {
         Some(("sync", sync_matches)) => {
