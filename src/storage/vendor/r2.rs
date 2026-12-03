@@ -7,7 +7,7 @@ use tokio::{
 };
 
 use crate::{
-    config::credentials::{AllowedCredentials, load_credentials},
+    config::credentials::{AllowedCredentials, CredentialStore, load_credentials},
     errors::storage::StorageError,
     storage::{backend::StorageBackend, guard},
 };
@@ -15,12 +15,20 @@ use crate::{
 pub struct R2Controller {
     account_id: String,
     bucket_name: &'static str,
-    credentials: AllowedCredentials,
+    credentials: CredentialStore,
 }
 
 const PART_SIZE: usize = 6 * 1024 * 1024; // 6 MiB
 
 impl StorageBackend for R2Controller {
+    fn new(account_id: String, bucket_name: &'static str, credentials: CredentialStore) -> Self {
+        Self {
+            account_id,
+            bucket_name,
+            credentials,
+        }
+    }
+
     // TODO: pipe in encryption logic when Cipher is complete
     // upload will upload a file thats >6mib
     async fn upload(&self, file_path: &Path) -> Result<Option<[u8; 32]>, StorageError> {
@@ -34,7 +42,7 @@ impl StorageBackend for R2Controller {
             account_id: self.account_id.clone(),
         };
 
-        let credentials = load_credentials(&self.credentials)?;
+        let credentials = load_credentials(&self.credentials.s3_credentials)?;
 
         let bucket = Arc::new(Bucket::new(bucket_name, region, credentials)?.with_path_style());
 

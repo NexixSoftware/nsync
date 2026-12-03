@@ -25,9 +25,10 @@ mod storage;
 use std::path::Path;
 
 use crate::{
-    cli::lib,
-    config::config as cfg,
-    storage::{backend::StorageBackend, vendor::r2},
+    cli::lib, config::{config as cfg, credentials::{AllowedCredentials, load_credentials}}, r2::R2Controller, storage::{
+        backend::StorageBackend,
+        vendor::{Vendors, r2},
+    },
 };
 
 // TODO: change this to be compile-time injected
@@ -39,8 +40,26 @@ pub const SEM_VER: &str = "0.0.1-prealpha";
 #[tokio::main]
 async fn main() {
     let cfg_path = cfg::create_config_path().expect("failed to find config path");
-    let config = cfg::parse_config(cfg_path).expect("failed to parse config");
+    let conf = cfg::parse_config(cfg_path).expect("failed to parse config");
 
+    let cred_store = match conf.credentials() {
+        AllowedCredentials::Env => {
+            load_credentials(conf.credentials()).unwrap()
+        }
+        AllowedCredentials::OsSecureEnclave => todo!(),
+        AllowedCredentials::Tpm => todo!(),
+        AllowedCredentials::File => todo!(),
+    };
+    
+    let backend = match conf.preferred_provider() {
+        Vendors::R2 => R2Controller::new(),
+    };
+
+
+
+
+
+    
     let matches = lib::cli().get_matches();
 
     match matches.subcommand() {
