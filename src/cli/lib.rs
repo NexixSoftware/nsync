@@ -7,8 +7,17 @@ pub fn cli() -> Command {
     Command::new("nsync")
         .about("encrypted file sync to infrastructure you own")
         .version(SEM_VER)
-        .subcommand_required(true)
+        .subcommand_required(false)
         .arg_required_else_help(true)
+        .arg(
+            Arg::new("init")
+                .short('I')
+                .long("init")
+                .help("first time run to write a blank config")
+                .action(ArgAction::SetTrue)
+                .num_args(0)
+                .default_missing_value("false"),
+        )
         .subcommand(
             Command::new("sync")
                 .short_flag('S')

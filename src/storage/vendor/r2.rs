@@ -14,14 +14,14 @@ use crate::{
 
 pub struct R2Controller {
     account_id: String,
-    bucket_name: &'static str,
+    bucket_name: String,
     credentials: CredentialStore,
 }
 
 const PART_SIZE: usize = 6 * 1024 * 1024; // 6 MiB
 
 impl StorageBackend for R2Controller {
-    fn new(account_id: String, bucket_name: &'static str, credentials: CredentialStore) -> Self {
+    fn new(account_id: String, bucket_name: String, credentials: CredentialStore) -> Self {
         Self {
             account_id,
             bucket_name,
@@ -37,14 +37,18 @@ impl StorageBackend for R2Controller {
             return Ok(None);
         }
 
-        let bucket_name = self.bucket_name;
         let region = Region::R2Eu {
             account_id: self.account_id.clone(),
         };
 
-        let credentials = load_credentials(&self.credentials.s3_credentials)?;
+        let creds = self
+            .credentials
+            .s3_credentials
+            .clone()
+            .expect("no valid s3 credentials");
 
-        let bucket = Arc::new(Bucket::new(bucket_name, region, credentials)?.with_path_style());
+        let bucket =
+            Arc::new(Bucket::new(&self.bucket_name.clone(), region, creds)?.with_path_style());
 
         let file_type = file_metadata.file_type();
         let file_type = format!("{:?}", file_type);

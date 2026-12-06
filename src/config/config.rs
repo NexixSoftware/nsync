@@ -11,15 +11,10 @@ use std::{fs::File, io::BufReader};
 
 use crate::{
     SEM_VER,
-    config::credentials::{AllowedCredentials, CredentialStore},
+    config::credentials::{AllowedCredentials, CredentialStore, load_credentials},
+    errors::config::ConfigError,
     storage::vendor::Vendors,
 };
-
-#[cfg(target_os = "linux")]
-const CONFIG_PATH: &str = ".config/nsync";
-#[cfg(target_os = "windows")]
-const CONFIG_PATH: &str = "Program Files\\nsync";
-// TODO: macOS target
 
 #[derive(Serialize, Deserialize)]
 pub struct Config {
@@ -29,11 +24,11 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn new() -> Self {
+    pub fn new(credentials: CredentialStore) -> Self {
         Self {
             version: String::from(SEM_VER),
             preferred_provider: Vendors::R2,
-            credentials: None, // TODO
+            credentials,
         }
     }
 
@@ -50,51 +45,52 @@ impl Config {
     }
 }
 
-// TODO: remove unwrap call
-pub fn create_config_path() -> Result<PathBuf, io::Error> {
-    let format = &format!(
-        "{}{}",
-        env::home_dir().unwrap().display(),
-        CONFIG_PATH.to_string()
-    );
-    let full_config_path = Path::new(&format);
-
-    let exists = fs::exists(full_config_path)?;
-
-    if !exists {
-        fs::create_dir(full_config_path)?;
-        write_config(full_config_path.to_path_buf()).expect("failed to write config");
-    }
-
-    let owned_cfg = full_config_path.to_owned();
-    Ok(owned_cfg)
+pub fn get_config_path() -> PathBuf {
+    dirs::config_dir()
+        .expect("failed to find config directory")
+        .join("nsync")
 }
 
 // TODO: abstract away errors so all are returned
-pub fn write_config(config_path: PathBuf) -> Result<(), Error> {
-    let cfg = Config::new();
+pub fn write_config(config_path: PathBuf, cfg: Config) -> Result<(), ConfigError> {
     let mut file_options = File::options();
-    let file = file_options
-        .write(true)
-        .truncate(true)
-        .open(config_path)
-        .unwrap();
+    let file = file_options.write(true).truncate(true).open(config_path)?;
     let writer = BufWriter::new(file);
-    serde_json::to_writer(writer, &cfg).unwrap();
+    serde_json::to_writer(writer, &cfg)?;
+
+    Ok(())
+}
+
+// TODO: remove unwrap call
+pub fn create_config_file_if_not_exists(cfg: Config) -> Result<(), io::Error> {
+    let config_path = get_config_path();
+    let exists = Path::exists(&config_path);
+
+    if !exists {
+        fs::create_dir(&config_path)?;
+        write_config(config_path.join("config.json"), cfg).expect("failed to write config");
+    }
 
     Ok(())
 }
 
 // TODO: abstract away errors so all are returned
-pub fn parse_config(config_path: PathBuf) -> Result<Config, Error> {
+pub fn parse_config(config_path: PathBuf) -> Result<Config, ConfigError> {
     let mut file_options = File::options();
     let file = file_options
         .read(true)
-        .open(config_path.join("config.json"))
-        .unwrap();
+        .open(config_path.join("config.json"))?;
     let reader = BufReader::new(file);
 
     let config: Config = serde_json::from_reader(reader)?;
 
     Ok(config)
+}
+
+pub fn create_default_config(credentials: CredentialStore) -> Config {
+    Config {
+        version: SEM_VER.to_string(),
+        preferred_provider: Vendors::R2,
+        credentials,
+    }
 }

@@ -2,9 +2,9 @@ use dotenvy::dotenv;
 use s3::creds::{Credentials, error::CredentialsError};
 use serde::{Deserialize, Serialize};
 
-use crate::errors::creds::CredError;
+use crate::{config::config::Config, errors::creds::CredError};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub enum AllowedCredentials {
     Env,
     OsSecureEnclave,
@@ -12,24 +12,28 @@ pub enum AllowedCredentials {
     File,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct CredentialStore {
-    pub s3_credentials: Credentials,
+    pub credential_storage: AllowedCredentials,
+    pub s3_credentials: Option<Credentials>,
     pub r2_account_id: Option<String>,
     pub r2_bucket_id: Option<String>,
 }
 
 impl CredentialStore {
-    pub fn new(c: AllowedCredentials) -> Self {
+    pub fn new(c: Config) -> Self {
+        let cred_storage = &c.credentials().credential_storage;
+
         Self {
-            s3_credentials: load_credentials(&c).expect("failed to load creds"),
-            r2_account_id: ,
-            r2_bucket_id: (),
+            credential_storage: AllowedCredentials::Env,
+            s3_credentials: Some(load_credentials(cred_storage).expect("failed to load creds")),
+            r2_account_id: None,
+            r2_bucket_id: None,
         }
     }
 }
 
-fn load_credentials(creds: &AllowedCredentials) -> Result<Credentials, CredError> {
+pub fn load_credentials(creds: &AllowedCredentials) -> Result<Credentials, CredError> {
     match creds {
         AllowedCredentials::Env => {
             let _ = dotenv();
@@ -39,5 +43,14 @@ fn load_credentials(creds: &AllowedCredentials) -> Result<Credentials, CredError
         AllowedCredentials::OsSecureEnclave => todo!(),
         AllowedCredentials::Tpm => todo!(),
         AllowedCredentials::File => todo!(),
+    }
+}
+
+pub fn create_default_cred_store() -> CredentialStore {
+    CredentialStore {
+        credential_storage: AllowedCredentials::Env,
+        s3_credentials: None,
+        r2_account_id: None,
+        r2_bucket_id: None,
     }
 }
