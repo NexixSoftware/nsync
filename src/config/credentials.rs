@@ -21,15 +21,15 @@ pub struct CredentialStore {
 }
 
 impl CredentialStore {
-    pub fn new(c: Config) -> Self {
+    pub fn new(c: Config) -> Result<Self, CredError> {
         let cred_storage = &c.credentials().credential_storage;
 
-        Self {
-            credential_storage: AllowedCredentials::Env,
-            s3_credentials: Some(load_credentials(cred_storage).expect("failed to load creds")),
+        Ok(Self {
+            credential_storage: cred_storage.to_owned(),
+            s3_credentials: Some(load_credentials(cred_storage)?),
             r2_account_id: None,
             r2_bucket_id: None,
-        }
+        })
     }
 }
 
