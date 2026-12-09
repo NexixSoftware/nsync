@@ -1,20 +1,48 @@
+use async_trait::async_trait;
+
+use crate::errors::generic::{NSyncError, R2ControllerError};
+use crate::{R2Controller, Vendors};
 use std::path::Path;
 
+use crate::config::config::Config;
 use crate::config::credentials::{AllowedCredentials, CredentialStore};
 use crate::errors::storage::StorageError;
 
-pub trait StorageBackend {
-    fn new(account_id: String, bucket_name: String, credentials: CredentialStore) -> Self;
+#[async_trait]
+pub trait StorageBackend: Send + Sync {
+	fn classifier(&self, file_path: &Path) -> Result<bool, StorageError>;
 
     async fn upload(&self, file_path: &Path) -> Result<Option<[u8; 32]>, StorageError>; // multipart
 
-    async fn put(&self, file_path: &Path); // small files
+    async fn put(&self, file_path: &Path) -> Result<(), StorageError>; // small files
 
-    async fn put_manifest(&self, m: serde_json::Value); // manifest files
+    async fn put_manifest(&self, m: serde_json::Value) -> Result<(), StorageError>; // manifest files
 
-    async fn delete();
+    async fn delete(&self) -> Result<(), StorageError>;
 
-    async fn query();
+    async fn query(&self) -> Result<(), StorageError>;
 
-    async fn list();
+    async fn list(&self) -> Result<(), StorageError>;
+}
+
+pub fn build_backend(conf: Config) -> Result<Box<dyn StorageBackend>, NSyncError> {
+    println!("made it here");
+
+    let cred_store = conf.credentials();
+
+    let backend = match conf.preferred_provider() {
+        Vendors::R2 => R2Controller {
+            account_id: cred_store
+                .r2_account_id
+                .clone()
+                .ok_or(R2ControllerError::MissingAccountID)?,
+            bucket_name: cred_store
+                .r2_bucket_id
+                .clone()
+                .ok_or(R2ControllerError::MissingBucketName)?,
+            credentials: cred_store.to_owned(),
+        },
+    };
+
+    Ok(Box::new(backend))
 }

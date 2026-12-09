@@ -1,4 +1,4 @@
-use clap::{Arg, ArgAction, Command};
+use clap::{Arg, ArgAction, Command, value_parser};
 
 use crate::SEM_VER;
 
@@ -15,8 +15,7 @@ pub fn cli() -> Command {
                 .long("init")
                 .help("first time run to write a blank config")
                 .action(ArgAction::SetTrue)
-                .num_args(0)
-                .default_missing_value("false"),
+                .num_args(0),
         )
         .subcommand(
             Command::new("sync")
@@ -31,7 +30,8 @@ pub fn cli() -> Command {
                         .conflicts_with("directory")
                         .help("sync a file ")
                         .action(ArgAction::Set)
-                        .num_args(1..),
+                        .num_args(1..)
+                        .value_parser(value_parser!(String)),
                 )
                 .arg(
                     Arg::new("directory")

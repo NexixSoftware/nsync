@@ -51,31 +51,36 @@ pub fn get_config_path() -> PathBuf {
         .join("nsync")
 }
 
-// TODO: abstract away errors so all are returned
 pub fn write_config(config_path: PathBuf, cfg: Config) -> Result<(), ConfigError> {
+    println!("write_config()");
+
     let mut file_options = File::options();
-    let file = file_options.write(true).truncate(true).open(config_path)?;
+    let file = file_options.write(true).create(true).open(config_path)?;
     let writer = BufWriter::new(file);
-    serde_json::to_writer(writer, &cfg)?;
+    serde_json::to_writer_pretty(writer, &cfg)?;
 
     Ok(())
 }
 
-// TODO: remove unwrap call
-pub fn create_config_file_if_not_exists(cfg: Config) -> Result<(), io::Error> {
+pub fn create_config_file_if_not_exists(cfg: Config) -> Result<(), ConfigError> {
     let config_path = get_config_path();
-    let exists = Path::exists(&config_path);
+    let folder_exists = Path::exists(&config_path);
+    let file_exists = Path::exists(&config_path.join("config.json"));
 
-    if !exists {
+    if !folder_exists {
         fs::create_dir(&config_path)?;
-        write_config(config_path.join("config.json"), cfg).expect("failed to write config");
+    } else if !file_exists {
+        write_config(config_path.join("config.json"), cfg)?;
     }
 
     Ok(())
 }
 
 // TODO: abstract away errors so all are returned
-pub fn parse_config(config_path: PathBuf) -> Result<Config, ConfigError> {
+pub fn parse_config() -> Result<Config, ConfigError> {
+    println!("parse_config()");
+
+    let config_path = get_config_path();
     let mut file_options = File::options();
     let file = file_options
         .read(true)
@@ -85,12 +90,4 @@ pub fn parse_config(config_path: PathBuf) -> Result<Config, ConfigError> {
     let config: Config = serde_json::from_reader(reader)?;
 
     Ok(config)
-}
-
-pub fn create_default_config(credentials: CredentialStore) -> Config {
-    Config {
-        version: SEM_VER.to_string(),
-        preferred_provider: Vendors::R2,
-        credentials,
-    }
 }

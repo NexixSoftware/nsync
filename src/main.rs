@@ -23,16 +23,17 @@ mod config;
 mod errors;
 mod storage;
 
+use std::path::Path;
+
 use crate::{
     cli::lib,
     config::{
-        config::{self as cfg, create_default_config, get_config_path},
+        config::{self as cfg, Config, get_config_path},
         credentials::create_default_cred_store,
     },
-    r2::R2Controller,
     storage::{
-        backend::StorageBackend,
-        vendor::{Vendors, r2},
+        backend::build_backend,
+        vendor::{Vendors, r2::R2Controller},
     },
 };
 
@@ -41,47 +42,46 @@ pub const SEM_VER: &str = env!("CARGO_PKG_VERSION");
 
 fn init() {
     let creds = create_default_cred_store();
-    let conf = create_default_config(creds);
-    let _ = cfg::create_config_file_if_not_exists(conf).expect("failed to find config path");
+    let conf = Config::new(creds);
+    let _ = cfg::create_config_file_if_not_exists(conf).expect("failed to write config");
 }
 
 // TODO: create watch implementation
+// TODO: replace all .expect() or .unwrap() calls with error matching
 // TODO: begin StorageBackend implementation for R2/S3
 // TODO: pipe in StorageBackend implementation
 #[tokio::main]
 async fn main() {
+    println!("main()");
+
     let matches = lib::cli().get_matches();
 
-    if matches.contains_id("init") {
+    if matches.get_flag("init") {
         init();
         return;
     }
 
-    let conf = cfg::parse_config(get_config_path()).expect("failed to parse config");
-    let cred_store = conf.credentials();
-
-    let backend = match conf.preferred_provider() {
-        Vendors::R2 => R2Controller::new(
-            cred_store.r2_account_id.clone().unwrap(),
-            cred_store.r2_bucket_id.clone().unwrap(),
-            cred_store.to_owned(),
-        ),
-    };
+    let conf = cfg::parse_config().expect("failed to parse config");
+    let backend = build_backend(conf).expect("failed to build storage backend");
 
     match matches.subcommand() {
         Some(("sync", sync_matches)) => {
-            if sync_matches.contains_id("file") {
-                todo!("StorageBackend function to sync a single file to the upstream provider")
-            } else if sync_matches.contains_id("directory") {
-                if sync_matches.get_flag("recursive") {
-                    todo!(
-                        "StorageBackend function to sync an entire directory and all of it's subdirectories to the upstream provider"
-                    )
-                }
+            let files: Vec<String> = sync_matches
+                .remove_many("file")
+                .map(|vals| vals.collect())
+                .unwrap_or_default();
 
-                todo!(
-                    "StorageBackend function to sync an entire directory to the upstream provider"
-                )
+            if !files.is_empty() {
+                for file in files {
+                    let path = Path::new(&file);
+                    if backend.classifier(path).expect("failed to classify file") {
+                        backend.upload(path).await.expect("failed to upload file");
+                    } else {
+                        backend.put(path).await.expect("failed to put file");
+                    }
+                }
+            } else if let Some(dirs) = sync_matches.remove_many("directory") { // TODO: fix this later
+                // sync directory path
             }
 
             unreachable!()

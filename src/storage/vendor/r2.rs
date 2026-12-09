@@ -1,42 +1,42 @@
 // src/storage/vendor/r2.rs
+use async_trait::async_trait;
+use mime_guess;
 use s3::{self, Bucket, Region};
-use std::{path::Path, sync::Arc};
+use std::{fs::File as StdFile, path::Path, sync::Arc};
 use tokio::{
     fs::{self, File},
     io::{AsyncReadExt, BufReader},
 };
 
 use crate::{
-    config::credentials::{AllowedCredentials, CredentialStore, load_credentials},
-    errors::storage::StorageError,
+    config::credentials::CredentialStore,
+    errors::{creds::CredError, storage::StorageError},
     storage::{backend::StorageBackend, guard},
 };
 
 pub struct R2Controller {
-    account_id: String,
-    bucket_name: String,
-    credentials: CredentialStore,
+    pub account_id: String,
+    pub bucket_name: String,
+    pub credentials: CredentialStore,
 }
 
 const PART_SIZE: usize = 6 * 1024 * 1024; // 6 MiB
 
+#[async_trait]
 impl StorageBackend for R2Controller {
-    fn new(account_id: String, bucket_name: String, credentials: CredentialStore) -> Self {
-        Self {
-            account_id,
-            bucket_name,
-            credentials,
+    fn classifier(&self, file_path: &Path) -> Result<bool, StorageError> {
+        let file_metadata = StdFile::open(file_path)?.metadata()?;
+
+        if file_metadata.len() >= PART_SIZE as u64 {
+            return Ok(true);
         }
+
+        Ok(false)
     }
 
     // TODO: pipe in encryption logic when Cipher is complete
     // upload will upload a file thats >6mib
     async fn upload(&self, file_path: &Path) -> Result<Option<[u8; 32]>, StorageError> {
-        let file_metadata = fs::metadata(file_path).await?;
-        if file_metadata.len() < PART_SIZE as u64 {
-            return Ok(None);
-        }
-
         let region = Region::R2Eu {
             account_id: self.account_id.clone(),
         };
@@ -45,13 +45,12 @@ impl StorageBackend for R2Controller {
             .credentials
             .s3_credentials
             .clone()
-            .expect("no valid s3 credentials");
+            .ok_or(CredError::MissingCredentials)?;
 
         let bucket =
             Arc::new(Bucket::new(&self.bucket_name.clone(), region, creds)?.with_path_style());
 
-        let file_type = file_metadata.file_type();
-        let file_type = format!("{:?}", file_type);
+        let file_type = mime_guess::from_path(file_path).first_or_octet_stream();
         let file_name = file_path
             .file_name()
             .ok_or(StorageError::InvalidPath(format!("{:?}", file_path)))?
@@ -63,7 +62,7 @@ impl StorageBackend for R2Controller {
         let mut file = BufReader::new(File::open(file_path).await?);
 
         let upload = bucket
-            .initiate_multipart_upload(file_name, &file_type)
+            .initiate_multipart_upload(file_name, &file_type.to_string())
             .await?;
 
         let r2_guard = guard::MultipartGuard::arm(bucket.clone(), file_name, &upload.upload_id);
@@ -95,7 +94,13 @@ impl StorageBackend for R2Controller {
             blake3.update(&buf);
 
             match bucket
-                .put_multipart_chunk(buf, file_name, part_number, &upload.upload_id, &file_type)
+                .put_multipart_chunk(
+                    buf,
+                    file_name,
+                    part_number,
+                    &upload.upload_id,
+                    &file_type.to_string(),
+                )
                 .await
             {
                 Ok(part) => parts.push(part),
@@ -115,28 +120,30 @@ impl StorageBackend for R2Controller {
 
         r2_guard.disarm();
 
+        println!("DONE!");
+
         Ok(Some(blake3.finalize().as_bytes().clone()))
     }
 
     // Small file uploads <5mib
-    async fn put(&self, file_path: &Path) {
+    async fn put(&self, file_path: &Path) -> Result<(), StorageError> {
         todo!()
     }
 
     //
-    async fn put_manifest(&self, m: serde_json::Value) {
+    async fn put_manifest(&self, m: serde_json::Value) -> Result<(), StorageError> {
         todo!()
     }
 
-    async fn delete() {
+    async fn delete(&self) -> Result<(), StorageError> {
         todo!()
     }
 
-    async fn query() {
+    async fn query(&self) -> Result<(), StorageError> {
         todo!()
     }
 
-    async fn list() {
+    async fn list(&self) -> Result<(), StorageError> {
         todo!()
     }
 }
