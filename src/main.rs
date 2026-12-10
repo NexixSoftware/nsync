@@ -67,7 +67,14 @@ async fn main() {
     match matches.subcommand() {
         Some(("sync", sync_matches)) => {
             let files: Vec<String> = sync_matches
+                .clone()
                 .remove_many("file")
+                .map(|vals| vals.collect())
+                .unwrap_or_default();
+
+            let dirs: Vec<String> = sync_matches
+                .clone()
+                .remove_many("directory")
                 .map(|vals| vals.collect())
                 .unwrap_or_default();
 
@@ -80,8 +87,17 @@ async fn main() {
                         backend.put(path).await.expect("failed to put file");
                     }
                 }
-            } else if let Some(dirs) = sync_matches.remove_many("directory") { // TODO: fix this later
-                // sync directory path
+            }
+
+            if !dirs.is_empty() {
+                for dir in dirs {
+                    let path = Path::new(&dir);
+                    if backend.classifier(path).expect("failed to classify file") {
+                        backend.upload(path).await.expect("failed to upload file");
+                    } else {
+                        backend.put(path).await.expect("failed to put file");
+                    }
+                }
             }
 
             unreachable!()

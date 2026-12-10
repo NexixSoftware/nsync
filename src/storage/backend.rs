@@ -10,11 +10,11 @@ use crate::errors::storage::StorageError;
 
 #[async_trait]
 pub trait StorageBackend: Send + Sync {
-	fn classifier(&self, file_path: &Path) -> Result<bool, StorageError>;
+    fn classifier(&self, file_path: &Path) -> Result<bool, StorageError>;
 
     async fn upload(&self, file_path: &Path) -> Result<Option<[u8; 32]>, StorageError>; // multipart
 
-    async fn put(&self, file_path: &Path) -> Result<(), StorageError>; // small files
+    async fn put(&self, file_path: &Path) -> Result<[u8; 32], StorageError>; // small files
 
     async fn put_manifest(&self, m: serde_json::Value) -> Result<(), StorageError>; // manifest files
 

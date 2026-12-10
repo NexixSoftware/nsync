@@ -4,13 +4,19 @@ use mime_guess;
 use s3::{self, Bucket, Region};
 use std::{fs::File as StdFile, path::Path, sync::Arc};
 use tokio::{
-    fs::{self, File},
+    fs::File,
     io::{AsyncReadExt, BufReader},
 };
 
 use crate::{
     config::credentials::CredentialStore,
-    errors::{creds::CredError, storage::StorageError},
+    errors::{
+        creds::CredError,
+        storage::{
+            HttpErrorCodes,
+            StorageError::{self, HttpError},
+        },
+    },
     storage::{backend::StorageBackend, guard},
 };
 
@@ -126,8 +132,68 @@ impl StorageBackend for R2Controller {
     }
 
     // Small file uploads <5mib
-    async fn put(&self, file_path: &Path) -> Result<(), StorageError> {
-        todo!()
+    async fn put(&self, file_path: &Path) -> Result<[u8; 32], StorageError> {
+        let region = Region::R2Eu {
+            account_id: self.account_id.clone(),
+        };
+
+        let creds = self
+            .credentials
+            .s3_credentials
+            .clone()
+            .ok_or(CredError::MissingCredentials)?;
+
+        let bucket =
+            Arc::new(Bucket::new(&self.bucket_name.clone(), region, creds)?.with_path_style());
+
+        let file_type = mime_guess::from_path(file_path).first_or_octet_stream();
+        let file_name = file_path
+            .file_name()
+            .ok_or(StorageError::InvalidPath(format!("{:?}", file_path)))?
+            .to_str()
+            .ok_or(StorageError::InvalidPath(
+                "failed to decode path as utf8".to_string(),
+            ))?; // TODO: replace with utf8 error
+
+        let mut file = BufReader::new(File::open(file_path).await?);
+
+        let mut blake3 = blake3::Hasher::new();
+
+        let mut buf = vec![0u8; PART_SIZE];
+
+        let n = file.read_exact(&mut buf).await?;
+        buf.truncate(n);
+
+        blake3.update(&buf);
+
+        let path = file_path.to_str().ok_or(StorageError::InvalidPath(
+            "failed to decode path as utf8".to_string(),
+        ))?;
+        let resp = bucket.put_object(path, &buf).await?;
+
+        let hash = blake3.finalize().as_bytes().to_owned();
+
+        return match resp.status_code() {
+            400 => return Err(HttpError(HttpErrorCodes::C400)),
+            401 => return Err(HttpError(HttpErrorCodes::C401)),
+            402 => return Err(HttpError(HttpErrorCodes::C402)),
+            403 => return Err(HttpError(HttpErrorCodes::C403)),
+            404 => return Err(HttpError(HttpErrorCodes::C404)),
+            405 => return Err(HttpError(HttpErrorCodes::C405)),
+            406 => return Err(HttpError(HttpErrorCodes::C406)),
+            407 => return Err(HttpError(HttpErrorCodes::C407)),
+            408 => return Err(HttpError(HttpErrorCodes::C408)),
+            415 => return Err(HttpError(HttpErrorCodes::C415)),
+            451 => return Err(HttpError(HttpErrorCodes::C451)),
+            500 => return Err(HttpError(HttpErrorCodes::C500)),
+            501 => return Err(HttpError(HttpErrorCodes::C501)),
+            502 => return Err(HttpError(HttpErrorCodes::C502)),
+            503 => return Err(HttpError(HttpErrorCodes::C503)),
+            504 => return Err(HttpError(HttpErrorCodes::C504)),
+            507 => return Err(HttpError(HttpErrorCodes::C507)),
+            200..=299 => Ok(hash), // success path
+            status => Err(HttpError(HttpErrorCodes::Other(status))), // everything else
+        };
     }
 
     //
