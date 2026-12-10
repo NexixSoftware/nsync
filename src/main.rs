@@ -17,80 +17,87 @@
 // src/main.rs
 
 #![forbid(unsafe_code)]
+
+mod cli;
 mod config;
+mod errors;
 mod storage;
 
-use clap::{Arg, ArgAction, Command};
+use std::path::Path;
+
+use crate::{
+    cli::lib,
+    config::{
+        config::{self as cfg, Config, get_config_path},
+        credentials::create_default_cred_store,
+    },
+    storage::{
+        backend::build_backend,
+        vendor::{Vendors, r2::R2Controller},
+    },
+};
 
 // TODO: change this to be compile-time injected
-pub const SEM_VER: &str = "0.0.1-prealpha";
+pub const SEM_VER: &str = env!("CARGO_PKG_VERSION");
 
-// TODO: create watch command
-fn cli() -> Command {
-    Command::new("nsync")
-        .about("encrypted file sync to infrastructure you own")
-        .version(SEM_VER)
-        .subcommand_required(true)
-        .arg_required_else_help(true)
-        .subcommand(
-            Command::new("sync")
-                .short_flag('S')
-                .long_flag("sync")
-                .about("Sync to your chosen provider")
-                .arg_required_else_help(true)
-                .arg(
-                    Arg::new("file")
-                        .short('f')
-                        .long("file")
-                        .conflicts_with("directory")
-                        .help("sync a file ")
-                        .action(ArgAction::Set)
-                        .num_args(1..),
-                )
-                .arg(
-                    Arg::new("directory")
-                        .short('d')
-                        .long("directory")
-                        .conflicts_with("file")
-                        .help("sync a directory")
-                        .action(ArgAction::Set)
-                        .num_args(1..),
-                )
-                .arg(
-                    Arg::new("recursive")
-                        .short('r')
-                        .long("recursive")
-                        .conflicts_with("file")
-                        .help("sync a directory recursively")
-                        .action(ArgAction::SetTrue)
-                        .num_args(0)
-                        .default_missing_value("true")
-                        .requires("directory"),
-                ),
-        )
+fn init() {
+    let creds = create_default_cred_store();
+    let conf = Config::new(creds);
+    let _ = cfg::create_config_file_if_not_exists(conf).expect("failed to write config");
 }
 
 // TODO: create watch implementation
+// TODO: replace all .expect() or .unwrap() calls with error matching
 // TODO: begin StorageBackend implementation for R2/S3
 // TODO: pipe in StorageBackend implementation
 #[tokio::main]
 async fn main() {
-    let matches = cli().get_matches();
+    println!("main()");
+
+    let matches = lib::cli().get_matches();
+
+    if matches.get_flag("init") {
+        init();
+        return;
+    }
+
+    let conf = cfg::parse_config().expect("failed to parse config");
+    let backend = build_backend(conf).expect("failed to build storage backend");
 
     match matches.subcommand() {
         Some(("sync", sync_matches)) => {
-            if sync_matches.contains_id("file") {
-                todo!("StorageBackend function to sync a single file to the upstream provider")
-            } else if sync_matches.contains_id("directory") {
-                if sync_matches.get_flag("recursive") {
-                    todo!(
-                        "StorageBackend function to sync an entire directory and all of it's subdirectories to the upstream provider"
-                    )
-                }
+            let files: Vec<String> = sync_matches
+                .clone()
+                .remove_many("file")
+                .map(|vals| vals.collect())
+                .unwrap_or_default();
 
-                todo!(
-                    "StorageBackend function to sync an entire directory to the upstream provider"
-                )
+            let dirs: Vec<String> = sync_matches
+                .clone()
+                .remove_many("directory")
+                .map(|vals| vals.collect())
+                .unwrap_or_default();
+
+            if !files.is_empty() {
+                for file in files {
+                    let path = Path::new(&file);
+                    if backend.classifier(path).expect("failed to classify file") {
+                        backend.upload(path).await.expect("failed to upload file");
+                    } else {
+                        backend.put(path).await.expect("failed to put file");
+                    }
+                }
+            }
+
+            if !dirs.is_empty() {
+                for dir in dirs {
+                    let path = Path::new(&dir);
+                    if backend.classifier(path).expect("failed to classify file") {
+                        backend.upload(path).await.expect("failed to upload file");
+                    } else {
+                        backend.put(path).await.expect("failed to put file");
+                    }
+                }
             }
 
             unreachable!()

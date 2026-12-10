@@ -17,6 +17,8 @@ NSync currently has no `watch` functionality, any claim of `watch` before versio
 
 NSync currently has no encryption, all claims of encryption before version 0.8.0 are **purely** vision and may or may not work.
 
+NSync operates on the principle "no news is good news".
+
 ## Roadmap / Todo
 
 - Go through all TODO's in the codebase
