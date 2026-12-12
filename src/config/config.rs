@@ -10,7 +10,7 @@ use std::{
 use std::{fs::File, io::BufReader};
 
 use crate::{
-    SEM_VER,
+    VERSION,
     config::credentials::{AllowedCredentials, CredentialStore, load_credentials},
     errors::config::ConfigError,
     storage::vendor::Vendors,
@@ -26,7 +26,7 @@ pub struct Config {
 impl Config {
     pub fn new(credentials: CredentialStore) -> Self {
         Self {
-            version: String::from(SEM_VER),
+            version: String::from(VERSION),
             preferred_provider: Vendors::R2,
             credentials,
         }

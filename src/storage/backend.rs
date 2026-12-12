@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use s3::Region;
 
 use crate::errors::generic::{NSyncError, R2ControllerError};
 use crate::{R2Controller, Vendors};
@@ -26,9 +27,21 @@ pub trait StorageBackend: Send + Sync {
 }
 
 pub fn build_backend(conf: Config) -> Result<Box<dyn StorageBackend>, NSyncError> {
-    println!("made it here");
-
     let cred_store = conf.credentials();
+
+    // TODO: fix this shit
+    let region = match cred_store.s3_region {
+        Some(region) => match region.as_str() {
+            "R2EU" => Region::R2Eu {
+                account_id: cred_store
+                    .r2_account_id
+                    .clone()
+                    .ok_or(R2ControllerError::MissingAccountID)?,
+            },
+            _ => unreachable!(),
+        },
+        None => panic!(),
+    };
 
     let backend = match conf.preferred_provider() {
         Vendors::R2 => R2Controller {
@@ -41,6 +54,7 @@ pub fn build_backend(conf: Config) -> Result<Box<dyn StorageBackend>, NSyncError
                 .clone()
                 .ok_or(R2ControllerError::MissingBucketName)?,
             credentials: cred_store.to_owned(),
+            region,
         },
     };
 

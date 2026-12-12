@@ -12,4 +12,6 @@ pub enum R2ControllerError {
     MissingAccountID,
     #[error("missing bucket name")]
     MissingBucketName,
+    #[error("invalid region")]
+    InvalidRegion,
 }

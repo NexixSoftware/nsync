@@ -24,6 +24,7 @@ pub struct R2Controller {
     pub account_id: String,
     pub bucket_name: String,
     pub credentials: CredentialStore,
+    pub region: Region,
 }
 
 const PART_SIZE: usize = 6 * 1024 * 1024; // 6 MiB
@@ -126,17 +127,11 @@ impl StorageBackend for R2Controller {
 
         r2_guard.disarm();
 
-        println!("DONE!");
-
         Ok(Some(blake3.finalize().as_bytes().clone()))
     }
 
     // Small file uploads <5mib
     async fn put(&self, file_path: &Path) -> Result<[u8; 32], StorageError> {
-        let region = Region::R2Eu {
-            account_id: self.account_id.clone(),
-        };
-
         let creds = self
             .credentials
             .s3_credentials
@@ -144,7 +139,7 @@ impl StorageBackend for R2Controller {
             .ok_or(CredError::MissingCredentials)?;
 
         let bucket =
-            Arc::new(Bucket::new(&self.bucket_name.clone(), region, creds)?.with_path_style());
+            Arc::new(Bucket::new(&self.bucket_name.clone(), self.region.clone(), creds)?.with_path_style());
 
         let file_type = mime_guess::from_path(file_path).first_or_octet_stream();
         let file_name = file_path

@@ -1,12 +1,12 @@
 use clap::{Arg, ArgAction, Command, value_parser};
 
-use crate::SEM_VER;
+use crate::VERSION;
 
 // TODO: create watch command
 pub fn cli() -> Command {
     Command::new("nsync")
         .about("encrypted file sync to infrastructure you own")
-        .version(SEM_VER)
+        .version(VERSION)
         .subcommand_required(false)
         .arg_required_else_help(true)
         .arg(

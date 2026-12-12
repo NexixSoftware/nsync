@@ -38,7 +38,7 @@ use crate::{
 };
 
 // TODO: change this to be compile-time injected
-pub const SEM_VER: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn init() {
     let creds = create_default_cred_store();
@@ -52,8 +52,6 @@ fn init() {
 // TODO: pipe in StorageBackend implementation
 #[tokio::main]
 async fn main() {
-    println!("main()");
-
     let matches = lib::cli().get_matches();
 
     if matches.get_flag("init") {
